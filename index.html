@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hobbs Café Replay</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='2' y='5' width='9' height='9' fill='%23f4ead2'/%3E%3Crect x='11' y='7' width='3' height='4' fill='none' stroke='%23f4ead2' stroke-width='1.5'/%3E%3Crect x='3' y='6' width='7' height='2' fill='%236b3d1e'/%3E%3Crect x='4' y='1' width='1' height='3' fill='%23ccc'/%3E%3Crect x='7' y='2' width='1' height='2' fill='%23ccc'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand" aria-label="Hobbs Café Replay"><span class="brand-cup" aria-hidden="true"></span>HOBBS CAFÉ <small>REPLAY</small></div>
+  <button id="runBtn" class="btn btn-primary" aria-haspopup="dialog">▤ Choose run</button>
+  <div id="runLabel" class="run-label" aria-live="polite">No run loaded</div>
+  <div class="topbar-right">
+    <button id="legendBtn" class="btn" aria-haspopup="dialog">? Legend &amp; keys</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stage-wrap" aria-label="Café scene">
+    <canvas id="stage" tabindex="0" aria-label="Pixel-art scene. Click a character to inspect them. Drag to pan, scroll to zoom."></canvas>
+    <div class="hud hud-tl">
+      <div class="clock"><span id="clock">--:--:--</span><small id="dateLabel">13 Feb 2023 · simulated</small></div>
+      <div id="modeBadge" class="mode-badge" hidden>⏩ CONDENSED</div>
+    </div>
+    <div class="hud hud-tr" role="group" aria-label="View">
+      <button class="btn btn-sm" id="viewCafe" title="Centre on the café (V)">Café</button>
+      <button class="btn btn-sm" id="viewTown" title="Show the whole recorded area (V)">Town</button>
+      <button class="btn btn-sm" id="followBtn" aria-pressed="false" title="Follow the selected character (F)">Follow</button>
+      <button class="btn btn-sm" id="zoomOut" title="Zoom out (Z)" aria-label="Zoom out">−</button>
+      <button class="btn btn-sm" id="zoomIn" title="Zoom in (X)" aria-label="Zoom in">+</button>
+    </div>
+    <div class="hud hud-bl" id="hoverInfo" aria-hidden="true"></div>
+    <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+    <div id="endCard" class="end-card" hidden role="dialog" aria-labelledby="endTitle">
+      <h2 id="endTitle">■ End of recorded run</h2>
+      <div id="endBody"></div>
+      <button class="btn btn-primary" id="endRestart">↺ Restart</button>
+      <button class="btn" id="endClose">Keep viewing</button>
+    </div>
+    <div id="loading" class="loading" hidden>Loading…</div>
+  </section>
+
+  <aside class="panel" aria-label="Replay details">
+    <div class="tabs" role="tablist">
+      <button role="tab" class="tab" id="tab-conv" aria-controls="pane-conv" aria-selected="true">Conversation</button>
+      <button role="tab" class="tab" id="tab-hist" aria-controls="pane-hist" aria-selected="false">History</button>
+      <button role="tab" class="tab" id="tab-char" aria-controls="pane-char" aria-selected="false">Character</button>
+      <button role="tab" class="tab" id="tab-run" aria-controls="pane-run" aria-selected="false">Run info</button>
+    </div>
+    <div class="agent-strip" id="agentStrip" role="group" aria-label="Select character"></div>
+
+    <section role="tabpanel" id="pane-conv" class="pane" aria-labelledby="tab-conv">
+      <div id="convBody" class="conv-body"><p class="muted">Press play or jump to the next conversation (]).</p></div>
+    </section>
+
+    <section role="tabpanel" id="pane-hist" class="pane" aria-labelledby="tab-hist" hidden>
+      <div class="filters" id="histFilters" role="group" aria-label="Show event types"></div>
+      <div class="hist-tools">
+        <input type="search" id="histSearch" placeholder="Search history…" aria-label="Search history">
+        <label class="check"><input type="checkbox" id="histFollow" checked> Follow playback</label>
+      </div>
+      <ol id="histList" class="hist-list" aria-label="Event history; select an item to jump there"></ol>
+    </section>
+
+    <section role="tabpanel" id="pane-char" class="pane" aria-labelledby="tab-char" hidden>
+      <div id="charBody"></div>
+    </section>
+
+    <section role="tabpanel" id="pane-run" class="pane" aria-labelledby="tab-run" hidden>
+      <div id="runBody"></div>
+    </section>
+  </aside>
+</main>
+
+<footer class="controls" aria-label="Playback controls">
+  <div class="scrub-row">
+    <div class="scrub" id="scrubWrap">
+      <div class="scrub-marks" id="scrubMarks" aria-hidden="true"></div>
+      <input type="range" id="scrub" min="0" max="1" step="1" value="0" aria-label="Timeline position">
+    </div>
+  </div>
+  <div class="ctrl-row">
+    <div class="btn-group" role="group" aria-label="Transport">
+      <button class="btn" id="restartBtn" title="Restart (Home)" aria-label="Restart">↺</button>
+      <button class="btn" id="prevEvt" title="Previous event (,)" aria-label="Previous event">⏮ evt</button>
+      <button class="btn" id="prevConv" title="Previous conversation ([)" aria-label="Previous conversation">◀ talk</button>
+      <button class="btn btn-play" id="playBtn" title="Play / pause (Space)" aria-label="Play">▶</button>
+      <button class="btn" id="nextConv" title="Next conversation (])" aria-label="Next conversation">talk ▶</button>
+      <button class="btn" id="nextEvt" title="Next event (.)" aria-label="Next event">evt ⏭</button>
+    </div>
+    <label class="speed">Speed
+      <select id="speed" aria-label="Playback speed (literal multiple of simulated time)">
+        <option value="1">1× (real time)</option>
+        <option value="2">2×</option>
+        <option value="5">5×</option>
+        <option value="10">10×</option>
+        <option value="30">30×</option>
+        <option value="60" selected>60× (1 sim-min/s)</option>
+        <option value="120">120×</option>
+        <option value="300">300×</option>
+        <option value="600">600×</option>
+      </select>
+    </label>
+    <label class="check" title="Fast-forward quiet stretches (C)"><input type="checkbox" id="condensed"> Condensed</label>
+    <div class="time-read" id="timeRead" aria-live="off">—</div>
+    <details class="opts">
+      <summary class="btn">⚙ Display</summary>
+      <div class="opts-pop">
+        <label class="check"><input type="checkbox" id="optExpr" checked> Inferred facial expressions (E)</label>
+        <label class="check"><input type="checkbox" id="optEmoji" checked> Recorded activity emoji</label>
+        <label class="check"><input type="checkbox" id="optTrail"> Recorded path of selected character</label>
+        <label class="check"><input type="checkbox" id="optBubbles" checked> Speech bubbles</label>
+        <label class="check"><input type="checkbox" id="optMotion"> Reduced motion</label>
+        <label class="check"><input type="checkbox" id="optLarge"> Larger text</label>
+      </div>
+    </details>
+  </div>
+  <p class="speed-note" id="speedNote"></p>
+</footer>
+
+<dialog id="runDialog" aria-labelledby="runDialogTitle">
+  <div class="dlg-head"><h2 id="runDialogTitle">Choose a recorded run</h2><button class="btn btn-sm" data-close>✕</button></div>
+  <p class="muted">Each run is a separate experiment with its own timeline. They are never joined together.</p>
+  <div id="runCards" class="run-cards"></div>
+</dialog>
+
+<dialog id="legendDialog" aria-labelledby="legendTitle">
+  <div class="dlg-head"><h2 id="legendTitle">What you are seeing</h2><button class="btn btn-sm" data-close>✕</button></div>
+  <div class="legend-grid">
+    <div><span class="tag rec">RECORDED</span><p>Read directly from the saved run: each agent's tile every 10 simulated seconds, activity text, target object and emoji, the full conversation text and speakers, memories with valence ratings, daily plans, agent settings and server sessions.</p></div>
+    <div><span class="tag inf">INFERRED</span><p>Visual decisions: smooth walking between recorded tiles, line-by-line pacing inside a conversation, poses chosen from the target object, facial expressions from valence ratings, small offsets when two agents share a tile, furniture artwork, door animations and the 08:00 OPEN sign.</p></div>
+    <div><span class="tag na">UNAVAILABLE</span><p>Not in the data: per-line timestamps, what customers did (no customer agents exist), sub-tile positions, the 00:00:20–06:59:30 sleep period the server skipped, and anything after each run's last saved step.</p></div>
+  </div>
+  <h3>Expressions</h3>
+  <p>Faces are a visual reading of the model's own valence rating (−10…+10), never of the personality text: ≥ +3 smile · −1…−4 concerned · ≤ −5 furrowed brows · otherwise neutral. During a conversation the agent's saved rating of that conversation is used; otherwise their latest rated memory from the previous 15 simulated minutes. A rating is evidence, not a measured emotion. Turn faces off with E.</p>
+  <h3>Keyboard</h3>
+  <table class="keys">
+    <tr><td>Space</td><td>Play / pause</td><td>Home / End</td><td>Restart / jump to end</td></tr>
+    <tr><td>← →</td><td>±1 sim-minute (Shift ±10)</td><td>[ ]</td><td>Previous / next conversation</td></tr>
+    <tr><td>, .</td><td>Previous / next event</td><td>− =</td><td>Slower / faster</td></tr>
+    <tr><td>C</td><td>Condensed mode</td><td>E</td><td>Expressions on/off</td></tr>
+    <tr><td>1 2 3</td><td>Select Bernard / Dolores / Maeve</td><td>F / V</td><td>Follow / café ↔ town view</td></tr>
+    <tr><td>Z X</td><td>Zoom out / in</td><td>Esc</td><td>Close dialogs</td></tr>
+  </table>
+</dialog>
+
+<div id="fatal" class="fatal" role="alert" hidden></div>
+<div id="liveLine" class="sr-only" aria-live="polite"></div>
+
+<script src="data/index.js" onerror="window.__dataMissing=(window.__dataMissing||[]).concat('data/index.js')"></script>
+<script src="data/map.js" onerror="window.__dataMissing=(window.__dataMissing||[]).concat('data/map.js')"></script>
+<script src="js/replay-engine.js"></script>
+<script src="js/world-render.js"></script>
+<script src="js/characters.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
