@@ -1,0 +1,415 @@
+/* Replay engine: pure logic, no DOM. Works in the browser (window.CafeEngine)
+ * and in Node (module.exports) so it can be unit-tested against real data.
+ *
+ * Position model
+ * --------------
+ * Playback position `p` is a fractional STEP INDEX into the recorded movement
+ * files (step i = movement/i.json). Each normal step covers 10 simulated
+ * seconds. A step interval whose recorded clock jumps by more than one step
+ * (the server's sleep skip, 00:00:20 -> 06:59:30) is an UNRECORDED GAP: it is
+ * played as if it were one step long and clearly flagged.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.CafeEngine = factory();
+}(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const SCHEMA = 'cafe-replay/1';
+  const DIRS = ['down', 'left', 'right', 'up'];
+
+  function fmtTime(sec, withSeconds = true) {
+    sec = Math.max(0, Math.floor(sec));
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return (d ? `+${d}d ` : '') + pad(h) + ':' + pad(m) + (withSeconds ? ':' + pad(s) : '');
+  }
+
+  function fmtDuration(sec) {
+    sec = Math.round(sec);
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    if (h) return `${h} h ${String(m).padStart(2, '0')} min`;
+    if (m) return `${m} min${s ? ' ' + s + ' s' : ''}`;
+    return `${s} s`;
+  }
+
+  /** Return a list of human-readable problems; empty means the run is usable. */
+  function validateRun(run) {
+    const errs = [];
+    if (!run || typeof run !== 'object') return ['Run data is missing or not an object.'];
+    if (run.schema !== SCHEMA) errs.push(`Unsupported schema "${run.schema}" (expected "${SCHEMA}").`);
+    if (!Array.isArray(run.agents) || run.agents.length === 0) errs.push('No agents listed.');
+    if (!Array.isArray(run.times) || run.times.length < 2) errs.push('Fewer than two recorded steps.');
+    if (!Array.isArray(run.agents) || !Array.isArray(run.times)) return errs;
+    const n = run.times.length;
+    for (let i = 1; i < n; i++) {
+      if (!(run.times[i] > run.times[i - 1])) { errs.push(`Step clock does not increase at step ${i}.`); break; }
+    }
+    for (const a of run.agents) {
+      const p = run.positions && run.positions[a];
+      if (!Array.isArray(p) || p.length !== 2 * n) errs.push(`Positions for ${a} do not cover all ${n} steps.`);
+      const acts = run.activities && run.activities[a];
+      if (!Array.isArray(acts) || !acts.length || acts[0][0] !== 0) errs.push(`Activities for ${a} missing or not starting at step 0.`);
+      if (!run.memories || !Array.isArray(run.memories[a])) errs.push(`Memories for ${a} missing.`);
+    }
+    (run.conversations || []).forEach((c, i) => {
+      if (!(c.start >= 0 && c.end >= c.start && c.end < n)) errs.push(`Conversation ${c.id || i} has an invalid step range.`);
+      if (!Array.isArray(c.lines) || !c.lines.length) errs.push(`Conversation ${c.id || i} has no lines.`);
+      else if (c.lines.some((l) => !Array.isArray(l) || typeof l[0] !== 'string' || typeof l[1] !== 'string'))
+        errs.push(`Conversation ${c.id || i} has a malformed line.`);
+    });
+    if (!Array.isArray(run.conversations)) errs.push('Conversations list missing.');
+    return errs;
+  }
+
+  function lowerBound(arr, value, key = (x) => x) {
+    let lo = 0, hi = arr.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (key(arr[mid]) < value) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+
+  /** Last element whose key <= value. */
+  function floorIndex(arr, value, key = (x) => x) {
+    return lowerBound(arr, value + 1e-9, key) - 1;
+  }
+
+  function lastAddressPart(addr) {
+    if (!addr) return '';
+    if (addr.startsWith('<persona>')) return '';
+    const parts = addr.split(':');
+    return parts[parts.length - 1].trim();
+  }
+
+  const SIT_OBJECTS = /seating|sofa|desk|computer|table|chair|piano|game console/;
+  const WORK_OBJECTS = /counter|cooking|sink|refrigerator|toaster|shelf|closet|shower|toilet|blackboard|easel|garden/;
+
+  /** INFERRED: map a recorded activity/object to a body pose. */
+  function inferPose(activity, address, moving) {
+    const obj = lastAddressPart(address);
+    if (/\bsleep|\basleep|\bnap\b/i.test(activity) && /bed/.test(obj)) return 'sleep';
+    if (moving) return 'walk';
+    if (address && address.startsWith('<persona>')) return 'talk';
+    if (/cooking area|toaster/.test(obj) || /coffee|espresso|brew|latte|drink/i.test(activity) && /counter|cooking/.test(obj)) return 'brew';
+    if (SIT_OBJECTS.test(obj) && !/counter/.test(obj)) return 'sit';
+    if (WORK_OBJECTS.test(obj)) return 'work';
+    if (/bed/.test(obj)) return 'rest';
+    return 'stand';
+  }
+
+  /** INFERRED: map a valence rating (−10..+10, generated by the model) to a face. */
+  function faceForValence(v) {
+    if (v === null || v === undefined || Number.isNaN(v)) return 'neutral';
+    if (v <= -5) return 'frown';
+    if (v <= -1) return 'concerned';
+    if (v >= 3) return 'smile';
+    return 'neutral';
+  }
+
+  const FACE_TEXT = {
+    neutral: 'neutral', smile: 'smiling', concerned: 'concerned', frown: 'furrowed brows', sleep: 'eyes closed',
+  };
+
+  class Replay {
+    constructor(run) {
+      const errs = validateRun(run);
+      if (errs.length) { const e = new Error('Invalid run data: ' + errs.join(' ')); e.problems = errs; throw e; }
+      this.run = run;
+      this.n = run.times.length;
+      this.agents = run.agents.slice();
+      this.stepSeconds = run.secondsPerStep || 10;
+      this.gapSet = new Set((run.gaps || []).map((g) => g[0]));
+      this._precompute();
+    }
+
+    _precompute() {
+      const run = this.run, n = this.n;
+      this.dirs = {}; this.moving = {};
+      for (const a of this.agents) {
+        const p = run.positions[a];
+        const dirs = new Int8Array(n), moving = new Uint8Array(n);
+        let last = 0;
+        for (let i = 0; i < n; i++) {
+          let dx = 0, dy = 0;
+          if (i + 1 < n && !this.gapSet.has(i)) { dx = p[2 * i + 2] - p[2 * i]; dy = p[2 * i + 3] - p[2 * i + 1]; }
+          if (dx || dy) {
+            moving[i] = 1;
+            last = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 1 : 2) : (dy < 0 ? 3 : 0);
+          }
+          dirs[i] = last;
+        }
+        this.dirs[a] = dirs; this.moving[a] = moving;
+      }
+      // Conversations by step.
+      this.convs = run.conversations.slice().sort((x, y) => x.start - y.start);
+      this.convAt = new Int16Array(n).fill(-1);
+      this.convs.forEach((c, idx) => { for (let s = c.start; s <= c.end; s++) this.convAt[s] = idx; });
+      this.events = this._buildEvents();
+      this.segments = this._quietSegments();
+    }
+
+    /* ---------------- clock ---------------- */
+    clampP(p) { return Math.min(Math.max(p, 0), this.n - 1); }
+    isGap(i) { return this.gapSet.has(i); }
+    timeAt(p) {
+      p = this.clampP(p);
+      const i = Math.floor(p), f = p - i;
+      if (i >= this.n - 1) return this.run.times[this.n - 1];
+      if (this.gapSet.has(i)) return this.run.times[i] + Math.min(f * this.stepSeconds, this.stepSeconds);
+      return this.run.times[i] + f * (this.run.times[i + 1] - this.run.times[i]);
+    }
+    /** First step whose recorded time is >= t. */
+    stepForTime(t) { return Math.min(lowerBound(this.run.times, t), this.n - 1); }
+    get firstTime() { return this.run.times[0]; }
+    get lastTime() { return this.run.times[this.n - 1]; }
+    recordedSeconds() {
+      let total = 0;
+      for (let i = 0; i + 1 < this.n; i++) if (!this.gapSet.has(i)) total += this.run.times[i + 1] - this.run.times[i];
+      return total;
+    }
+    /** Real seconds to play from p0 to the end at `speed`× literal simulated time. */
+    realSecondsToEnd(p0, speed) {
+      const steps = (this.n - 1) - p0;
+      return steps * this.stepSeconds / speed;
+    }
+
+    /* ---------------- state ---------------- */
+    activityAt(agent, step) {
+      const acts = this.run.activities[agent];
+      const i = floorIndex(acts, step, (x) => x[0]);
+      const a = acts[Math.max(i, 0)];
+      return { since: a[0], activity: a[1], address: a[2], emoji: a[3] };
+    }
+
+    conversationIndexAt(step) { return this.convAt[Math.max(0, Math.min(this.n - 1, Math.floor(step)))]; }
+
+    conversationAt(p) {
+      const idx = this.conversationIndexAt(p);
+      return idx >= 0 ? this.convs[idx] : null;
+    }
+
+    /**
+     * INFERRED pacing: the record stores a whole conversation as one block that
+     * stays visible while the agents are chatting. Lines are spread across that
+     * span in proportion to their length. Returns index into conv.lines.
+     */
+    lineIndexAt(conv, p) {
+      const span = conv.end + 1 - conv.start;
+      const f = Math.min(Math.max((p - conv.start) / span, 0), 0.999999);
+      const weights = conv.lines.map((l) => 20 + l[1].length);
+      const total = weights.reduce((x, y) => x + y, 0);
+      let acc = 0;
+      for (let i = 0; i < weights.length; i++) { acc += weights[i] / total; if (f < acc) return i; }
+      return conv.lines.length - 1;
+    }
+    lineStartP(conv, idx) {
+      const weights = conv.lines.map((l) => 20 + l[1].length);
+      const total = weights.reduce((x, y) => x + y, 0);
+      let acc = 0;
+      for (let i = 0; i < idx; i++) acc += weights[i];
+      return conv.start + (acc / total) * (conv.end + 1 - conv.start);
+    }
+
+    position(agent, p) {
+      p = this.clampP(p);
+      const pos = this.run.positions[agent];
+      const i = Math.floor(p), f = p - i;
+      const x0 = pos[2 * i], y0 = pos[2 * i + 1];
+      if (i >= this.n - 1 || this.gapSet.has(i)) return { x: x0, y: y0 };
+      return { x: x0 + (pos[2 * i + 2] - x0) * f, y: y0 + (pos[2 * i + 3] - y0) * f };
+    }
+
+    recordedTile(agent, step) {
+      const pos = this.run.positions[agent]; const i = Math.floor(this.clampP(step));
+      return [pos[2 * i], pos[2 * i + 1]];
+    }
+
+    /** Most recent memory of `agent` created at or before time t. */
+    memoriesUpTo(agent, t, limit = 5, types = null) {
+      const mem = this.run.memories[agent];
+      let i = floorIndex(mem, t, (m) => m[0]);
+      const out = [];
+      for (; i >= 0 && out.length < limit; i--) if (!types || types.includes(mem[i][1])) out.push(mem[i]);
+      return out;
+    }
+
+    /**
+     * INFERRED expression with its evidence. During a conversation the agent's
+     * own chat-memory valence is used; otherwise the latest rated memory from
+     * the previous 15 simulated minutes. Never derived from personality text.
+     */
+    expression(agent, p, opts = {}) {
+      const step = Math.floor(this.clampP(p));
+      const act = this.activityAt(agent, step);
+      const pose = inferPose(act.activity, act.address, this.moving[agent][step]);
+      if (pose === 'sleep') return { face: 'sleep', basis: 'recorded activity says the agent is sleeping', valence: null };
+      if (opts.disabled) return { face: 'neutral', basis: 'expressions turned off', valence: null };
+      const conv = this.conversationAt(p);
+      if (conv && conv.participants.includes(agent) && conv.memory && conv.memory[agent] &&
+          typeof conv.memory[agent].valence === 'number') {
+        const v = conv.memory[agent].valence;
+        return { face: faceForValence(v), valence: v,
+          basis: `${agent.split(' ')[0]}'s saved rating of this conversation: valence ${v > 0 ? '+' : ''}${v}` };
+      }
+      const t = this.timeAt(p);
+      const mem = this.run.memories[agent];
+      for (let i = floorIndex(mem, t, (m) => m[0]); i >= 0; i--) {
+        const m = mem[i];
+        if (t - m[0] > 900) break;
+        if (typeof m[2] === 'number') {
+          return { face: faceForValence(m[2]), valence: m[2], memory: m,
+            basis: `latest rated memory (${m[1]}, ${fmtTime(m[0])}): valence ${m[2] > 0 ? '+' : ''}${m[2]}` };
+        }
+      }
+      return { face: 'neutral', basis: 'no rated memory in the previous 15 simulated minutes', valence: null };
+    }
+
+    agentState(agent, p, opts = {}) {
+      p = this.clampP(p);
+      const step = Math.floor(p);
+      const act = this.activityAt(agent, step);
+      const moving = !!this.moving[agent][step] && step < this.n - 1;
+      const conv = this.conversationAt(p);
+      const inConv = conv && conv.participants.includes(agent) ? conv : null;
+      let dir = DIRS[this.dirs[agent][step]];
+      let partner = null;
+      if (inConv) {
+        partner = inConv.participants.find((x) => x !== agent) || null;
+      } else if (act.address && act.address.startsWith('<persona>')) {
+        partner = act.address.replace('<persona>', '').trim();
+      }
+      if (partner && !moving && this.run.positions[partner]) {
+        const me = this.position(agent, p), them = this.position(partner, p);
+        const dx = them.x - me.x, dy = them.y - me.y;
+        if (dx || dy) dir = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
+      }
+      return {
+        name: agent, step, ...this.position(agent, p), tile: this.recordedTile(agent, step), dir, moving,
+        activity: act.activity, address: act.address, emoji: act.emoji, activitySince: act.since,
+        object: lastAddressPart(act.address), pose: inferPose(act.activity, act.address, moving),
+        partner, conversation: inConv, expression: this.expression(agent, p, opts),
+      };
+    }
+
+    /* ---------------- events / history ---------------- */
+    _buildEvents() {
+      const run = this.run, ev = [];
+      const first = (s) => s.split(' ')[0];
+      (run.sessions || []).forEach((s, i) => {
+        if (s.firstStep === null || s.firstStep === undefined) {
+          ev.push({ kind: 'session', step: Math.min(this.n - 1, (s.lastStep ?? 0)), order: 0, source: 'recorded',
+            text: `Server session ${i + 1} completed no step (${s.ending}).`, session: s });
+          return;
+        }
+        const resumed = s.firstStep > 0 ? `resumed at step ${s.firstStep}` : 'started at step 0';
+        ev.push({ kind: 'session', step: Math.min(s.firstStep, this.n - 1), order: 0, source: 'recorded', session: s,
+          text: `Server session ${i + 1} ${resumed}. Last completed step ${s.lastStep ?? '—'}; ${s.failedCalls} failed model calls; ended: ${s.ending}.` });
+      });
+      (run.gaps || []).forEach((g) => ev.push({ kind: 'gap', step: g[0], order: 1, source: 'unavailable',
+        text: `No records from ${fmtTime(g[2])} to ${fmtTime(g[3])} (${fmtDuration(g[3] - g[2])}). The server skipped this sleeping period; replay jumps across it.` }));
+      for (const a of this.agents) {
+        let prev = null;
+        for (const [step, act, addr] of run.activities[a]) {
+          if (act === prev) continue;
+          prev = act;
+          ev.push({ kind: 'activity', step, order: 2, agent: a, source: 'recorded',
+            text: `${first(a)}: ${act}`, detail: addr });
+        }
+        for (const m of run.memories[a]) {
+          if (m[1] === 'chat') continue;
+          ev.push({ kind: m[1] === 'thought' ? 'thought' : 'perception', step: this.stepForTime(m[0]), order: 4,
+            agent: a, source: 'recorded', memory: m,
+            text: `${first(a)} ${m[1] === 'thought' ? 'thought' : 'noticed'}: ${m[4]}`,
+            detail: `valence ${m[2] === null ? 'n/a' : m[2]}, poignancy ${m[3] ?? 'n/a'} · ${m[5]}${m[6] ? ' · description expanded by encoder' : ''}` });
+        }
+      }
+      this.convs.forEach((c, idx) => ev.push({ kind: 'conversation', step: c.start, order: 3, conv: idx,
+        source: 'recorded', text: `${c.participants.map(first).join(' & ')} talk (${c.lines.length} lines)`,
+        detail: `"${c.lines[0][1].slice(0, 90)}${c.lines[0][1].length > 90 ? '…' : ''}"` }));
+      (run.memoryOnlyChats || []).forEach((m) => ev.push({ kind: 'memorychat', step: this.stepForTime(m.created), order: 3,
+        agent: m.agent, source: 'recorded', memoryChat: m,
+        text: `${first(m.agent)} saved a chat with ${first(m.with || '?')} that never appears in the movement records`,
+        detail: `${m.node} · ${m.lines.length} lines · listed only, not staged` }));
+      const open = 8 * 3600;
+      if (this.firstTime <= open && this.lastTime >= open) {
+        ev.push({ kind: 'staging', step: this.stepForTime(open), order: 1, source: 'inferred',
+          text: 'Café sign turns to OPEN (visual staging at 08:00, the work start in the saved daily plans; no door-opening event is recorded).' });
+      }
+      ev.push({ kind: 'end', step: this.n - 1, order: 9, source: 'recorded',
+        text: `End of recorded run: last saved step ${this.n - 1} at ${fmtTime(this.lastTime)}.` });
+      ev.sort((x, y) => x.step - y.step || x.order - y.order || (x.memory && y.memory ? x.memory[0] - y.memory[0] : 0));
+      ev.forEach((e, i) => { e.index = i; e.time = this.run.times[e.step]; });
+      return ev;
+    }
+
+    nextEvent(p, kinds) {
+      return this.events.find((e) => e.step > Math.floor(p) + 1e-9 && (!kinds || kinds.has(e.kind))) || null;
+    }
+    prevEvent(p, kinds) {
+      const cur = Math.floor(p);
+      for (let i = this.events.length - 1; i >= 0; i--) {
+        const e = this.events[i];
+        if ((!kinds || kinds.has(e.kind)) && (e.step < cur || (e.step === cur && p - e.step > 0.5)) && e.step < p - 0.5) return e;
+      }
+      return null;
+    }
+    nextConversation(p) { return this.convs.find((c) => c.start > p + 1e-9) || null; }
+    prevConversation(p) {
+      for (let i = this.convs.length - 1; i >= 0; i--) if (this.convs[i].start < p - 1) return this.convs[i];
+      return null;
+    }
+
+    /* ---------------- playback rate ---------------- */
+    _quietSegments() {
+      // A step is "busy" if someone moves, a conversation is shown or an activity changes.
+      const busy = new Uint8Array(this.n);
+      for (let i = 0; i < this.n; i++) {
+        if (this.convAt[i] >= 0 || this.gapSet.has(i)) busy[i] = 1;
+        for (const a of this.agents) if (this.moving[a][i]) busy[i] = 1;
+      }
+      for (const a of this.agents) for (const x of this.run.activities[a]) busy[x[0]] = 1;
+      const segs = [];
+      let s = -1;
+      for (let i = 0; i <= this.n; i++) {
+        if (i < this.n && !busy[i]) { if (s < 0) s = i; }
+        else if (s >= 0) { if (i - s >= 6) segs.push([s, i]); s = -1; }
+      }
+      return segs;
+    }
+
+    quietSegmentAt(p) {
+      const i = floorIndex(this.segments, p, (s) => s[0]);
+      const seg = this.segments[i];
+      return seg && p >= seg[0] && p < seg[1] ? seg : null;
+    }
+
+    /**
+     * Steps per real second.
+     * literal: speed × simulated time (1× = 10 real s per 10-s step).
+     * condensed: same, except each quiet stretch (≥ 1 simulated minute with no
+     * movement, conversation or activity change) is shown in at most 1.5 real s.
+     * Unrecorded gaps always take one step's worth of time and are announced.
+     */
+    stepsPerSecond(p, speed, condensed) {
+      const base = speed / this.stepSeconds;
+      if (!condensed) return base;
+      const seg = this.quietSegmentAt(p);
+      if (!seg) return base;
+      return Math.max(base, (seg[1] - seg[0]) / 1.5);
+    }
+
+    /** Advance position p by dt real seconds (integrated in small chunks so
+     *  condensed-segment boundaries are respected). Clamped to the last step. */
+    advance(p, dt, speed, condensed) {
+      let left = dt;
+      while (left > 1e-9 && p < this.n - 1) {
+        const h = Math.min(left, 0.05);
+        p += this.stepsPerSecond(p, speed, condensed) * h;
+        left -= h;
+      }
+      return Math.min(p, this.n - 1);
+    }
+  }
+
+  return { Replay, validateRun, fmtTime, fmtDuration, inferPose, faceForValence, FACE_TEXT, SCHEMA, lastAddressPart };
+}));
