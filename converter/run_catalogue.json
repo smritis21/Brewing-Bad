@@ -1,0 +1,108 @@
+{
+  "_comment": "Curated run metadata. Every value is copied from a document or launcher in the assignment ZIP; the 'source' list names where. Simulation paths are relative to the 'assignment4/' folder inside the ZIP.",
+  "runs": [
+    {
+      "id": "ex1_repeat_v1",
+      "exercise": "Exercise 1",
+      "title": "Bernard v1 · trait adjectives",
+      "condition": "Bernard's personality written as trait adjectives (innate field).",
+      "model": "qwen3.5:9b (Ollama, thinking disabled)",
+      "embedding": "qwen3-embedding:0.6b",
+      "simulation": "simulation/ex1_repeat_v1",
+      "logs": "logs/ex1_repeat_v1",
+      "notes": [
+        "Resumed from step 726 (09:00) after two failed task decompositions; later launches applied the documented schedule-continuation patch.",
+        "Bernard saved no chats in the assigned 08:00–08:30 window; the run was extended to 10:30."
+      ],
+      "source": ["SUBMISSION_README.md (Schedule validation in the Exercise 1 repeat)", "experiments/ex1_repeat/launches.jsonl", "experiments/ex1_repeat/personalities.json", "course/answer_template.md §1"]
+    },
+    {
+      "id": "ex1_repeat_v2",
+      "exercise": "Exercise 1",
+      "title": "Bernard v2 · habitual behaviour",
+      "condition": "Bernard's personality written as full sentences describing habitual behaviour (learned field).",
+      "model": "qwen3.5:9b (Ollama, thinking disabled)",
+      "embedding": "qwen3-embedding:0.6b",
+      "simulation": "simulation/ex1_repeat_v2",
+      "logs": "logs/ex1_repeat_v2",
+      "notes": ["Started with the schedule-continuation patch applied."],
+      "source": ["SUBMISSION_README.md", "experiments/ex1_repeat/personalities.json", "course/answer_template.md §1"]
+    },
+    {
+      "id": "ex1_repeat_v3",
+      "exercise": "Exercise 1",
+      "title": "Bernard v3 · example dialogue",
+      "condition": "Bernard's personality written with example lines of dialogue (learned field).",
+      "model": "qwen3.5:9b (Ollama, thinking disabled)",
+      "embedding": "qwen3-embedding:0.6b",
+      "simulation": "simulation/ex1_repeat_v3",
+      "logs": "logs/ex1_repeat_v3",
+      "notes": ["Started with the schedule-continuation patch applied."],
+      "source": ["SUBMISSION_README.md", "experiments/ex1_repeat/personalities.json", "course/answer_template.md §1"]
+    },
+    {
+      "id": "ex2_v1_fixed_qwen",
+      "exercise": "Exercise 2",
+      "title": "Model A · Qwen 3.5 9B",
+      "condition": "Bernard Version 1 traits; same personalities and 24-hour planning format as the GPT run.",
+      "model": "qwen3.5:9b (Ollama, thinking disabled)",
+      "embedding": "qwen3-embedding:0.6b",
+      "simulation": "simulation/ex2_v1_fixed_qwen",
+      "logs": "logs/ex2_v1_fixed_qwen",
+      "notes": ["Started from its own fresh copy of base_cafe_spiral."],
+      "source": ["tools/run_ex2_v1.zsh", "course/answer_template.md §2.1"]
+    },
+    {
+      "id": "ex2_v1_fixed_openai",
+      "exercise": "Exercise 2 (also Exercise 4 baseline)",
+      "title": "Model B · GPT-4o-mini",
+      "condition": "Bernard Version 1 traits; original planning prompt. Exercise 4 compares its opening half hour with the revised-prompt run.",
+      "model": "gpt-4o-mini",
+      "embedding": "qwen3-embedding:0.6b",
+      "simulation": "simulation/ex2_v1_fixed_openai",
+      "logs": "logs/ex2_v1_fixed_openai",
+      "notes": ["Started from its own fresh copy of base_cafe_spiral."],
+      "source": ["tools/run_ex2_v1.zsh", "course/answer_template.md §2.1 and §4", "tools/analyze_exercise_4.py"]
+    },
+    {
+      "id": "ex3_negbias_gpt4o_mini_run1",
+      "exercise": "Exercise 3",
+      "title": "Negativity bias · GPT-4o-mini",
+      "condition": "Dolores: valence_w 1, negativity_bias 1.5, asymetric_encoding true. Maeve and Bernard: 0, 1, false. Bernard Version 1 traits.",
+      "model": "gpt-4o-mini",
+      "embedding": "qwen3-embedding:0.6b",
+      "simulation": "simulation/ex3_negbias_gpt4o_mini_run1",
+      "logs": "logs_negbias/ex3_negbias_gpt4o_mini_run1",
+      "notes": ["Main submitted Exercise 3 run; the server resumed twice from saved state."],
+      "source": ["tools/run_ex3_negbias.zsh", "course/answer_template.md §3"]
+    },
+    {
+      "id": "ex3_negbias_qwen25_new",
+      "exercise": "Exercise 3 (exploratory appendix)",
+      "title": "Negativity bias · Qwen 2.5 7B",
+      "condition": "Same agent settings as the GPT Exercise 3 run.",
+      "model": "qwen25-capped (based on qwen2.5:7b, num_predict 1024)",
+      "embedding": "qwen3-embedding:0.6b (configured)",
+      "simulation": "appendix/ex3_qwen25/simulation/ex3_negbias_qwen25_new",
+      "logs": "appendix/ex3_qwen25/logs_negbias/ex3_negbias_qwen25_new",
+      "notes": [
+        "Exploratory run, not a controlled replication.",
+        "Failed at 07:25 after repeated invalid object selections; the object-selection prompt was changed and the same state resumed.",
+        "Last completed step is 12:54:00; the log ends without a stop message."
+      ],
+      "source": ["appendix/ex3_qwen25/README.md", "SUBMISSION_README.md (Appendix)", "course/answer_template.md §3.7"]
+    },
+    {
+      "id": "ex4_v1_openai_planning",
+      "exercise": "Exercise 4",
+      "title": "Revised planning prompt · GPT-4o-mini",
+      "condition": "Revised task-decomposition prompt (tools/prompt_versions/task_decomp_ex4.txt); Bernard Version 1 traits.",
+      "model": "gpt-4o-mini",
+      "embedding": "qwen3-embedding:0.6b",
+      "simulation": "simulation/ex4_v1_openai_planning",
+      "logs": "logs_ex4/ex4_v1_openai_planning",
+      "notes": ["Stopped at 08:30; compare with the Exercise 2 GPT-4o-mini run as the original-prompt baseline."],
+      "source": ["tools/run_ex4_openai.zsh", "course/answer_template.md §4"]
+    }
+  ]
+}
