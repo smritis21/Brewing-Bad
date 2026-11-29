@@ -1,0 +1,242 @@
+{
+  "schema": "cafe-replay/1",
+  "zip": "Agentic_LLM_Assignment_4_Final_Nov2026.zip",
+  "runs": {
+    "ex1_repeat_v1": {
+      "steps": 1266,
+      "firstTime": 0,
+      "lastTime": 37790,
+      "gaps": [
+        [
+          2,
+          3,
+          20,
+          25170
+        ]
+      ],
+      "conversations": 7,
+      "conversationLines": 80,
+      "chatMemoryNodes": 14,
+      "chatMemoryNodesMatched": 14,
+      "memoryOnlyChats": [],
+      "memories": {
+        "Bernard Lowe": 77,
+        "Dolores Abernathy": 123,
+        "Maeve Millay": 123
+      },
+      "activityChanges": {
+        "Bernard Lowe": 39,
+        "Dolores Abernathy": 48,
+        "Maeve Millay": 46
+      },
+      "sessions": 4
+    },
+    "ex1_repeat_v2": {
+      "steps": 1266,
+      "firstTime": 0,
+      "lastTime": 37790,
+      "gaps": [
+        [
+          2,
+          3,
+          20,
+          25170
+        ]
+      ],
+      "conversations": 10,
+      "conversationLines": 137,
+      "chatMemoryNodes": 20,
+      "chatMemoryNodesMatched": 20,
+      "memoryOnlyChats": [],
+      "memories": {
+        "Bernard Lowe": 144,
+        "Dolores Abernathy": 161,
+        "Maeve Millay": 151
+      },
+      "activityChanges": {
+        "Bernard Lowe": 46,
+        "Dolores Abernathy": 48,
+        "Maeve Millay": 51
+      },
+      "sessions": 1
+    },
+    "ex1_repeat_v3": {
+      "steps": 1266,
+      "firstTime": 0,
+      "lastTime": 37790,
+      "gaps": [
+        [
+          2,
+          3,
+          20,
+          25170
+        ]
+      ],
+      "conversations": 9,
+      "conversationLines": 73,
+      "chatMemoryNodes": 18,
+      "chatMemoryNodesMatched": 18,
+      "memoryOnlyChats": [],
+      "memories": {
+        "Bernard Lowe": 90,
+        "Dolores Abernathy": 158,
+        "Maeve Millay": 161
+      },
+      "activityChanges": {
+        "Bernard Lowe": 38,
+        "Dolores Abernathy": 52,
+        "Maeve Millay": 51
+      },
+      "sessions": 2
+    },
+    "ex2_v1_fixed_qwen": {
+      "steps": 1266,
+      "firstTime": 0,
+      "lastTime": 37790,
+      "gaps": [
+        [
+          2,
+          3,
+          20,
+          25170
+        ]
+      ],
+      "conversations": 8,
+      "conversationLines": 112,
+      "chatMemoryNodes": 16,
+      "chatMemoryNodesMatched": 16,
+      "memoryOnlyChats": [],
+      "memories": {
+        "Bernard Lowe": 97,
+        "Dolores Abernathy": 109,
+        "Maeve Millay": 144
+      },
+      "activityChanges": {
+        "Bernard Lowe": 43,
+        "Dolores Abernathy": 49,
+        "Maeve Millay": 42
+      },
+      "sessions": 3
+    },
+    "ex2_v1_fixed_openai": {
+      "steps": 1266,
+      "firstTime": 0,
+      "lastTime": 37790,
+      "gaps": [
+        [
+          2,
+          3,
+          20,
+          25170
+        ]
+      ],
+      "conversations": 17,
+      "conversationLines": 260,
+      "chatMemoryNodes": 35,
+      "chatMemoryNodesMatched": 34,
+      "memoryOnlyChats": [
+        "Maeve Millay node_181"
+      ],
+      "memories": {
+        "Bernard Lowe": 239,
+        "Dolores Abernathy": 249,
+        "Maeve Millay": 285
+      },
+      "activityChanges": {
+        "Bernard Lowe": 45,
+        "Dolores Abernathy": 47,
+        "Maeve Millay": 49
+      },
+      "sessions": 3
+    },
+    "ex3_negbias_gpt4o_mini_run1": {
+      "steps": 2526,
+      "firstTime": 0,
+      "lastTime": 50390,
+      "gaps": [
+        [
+          2,
+          3,
+          20,
+          25170
+        ]
+      ],
+      "conversations": 32,
+      "conversationLines": 509,
+      "chatMemoryNodes": 64,
+      "chatMemoryNodesMatched": 64,
+      "memoryOnlyChats": [],
+      "memories": {
+        "Bernard Lowe": 383,
+        "Dolores Abernathy": 386,
+        "Maeve Millay": 379
+      },
+      "activityChanges": {
+        "Bernard Lowe": 83,
+        "Dolores Abernathy": 86,
+        "Maeve Millay": 82
+      },
+      "sessions": 3
+    },
+    "ex3_negbias_qwen25_new": {
+      "steps": 2131,
+      "firstTime": 0,
+      "lastTime": 46440,
+      "gaps": [
+        [
+          2,
+          3,
+          20,
+          25170
+        ]
+      ],
+      "conversations": 18,
+      "conversationLines": 262,
+      "chatMemoryNodes": 35,
+      "chatMemoryNodesMatched": 35,
+      "memoryOnlyChats": [],
+      "memories": {
+        "Bernard Lowe": 253,
+        "Dolores Abernathy": 274,
+        "Maeve Millay": 221
+      },
+      "activityChanges": {
+        "Bernard Lowe": 74,
+        "Dolores Abernathy": 61,
+        "Maeve Millay": 65
+      },
+      "sessions": 3
+    },
+    "ex4_v1_openai_planning": {
+      "steps": 546,
+      "firstTime": 0,
+      "lastTime": 30590,
+      "gaps": [
+        [
+          2,
+          3,
+          20,
+          25170
+        ]
+      ],
+      "conversations": 4,
+      "conversationLines": 64,
+      "chatMemoryNodes": 8,
+      "chatMemoryNodesMatched": 8,
+      "memoryOnlyChats": [],
+      "memories": {
+        "Bernard Lowe": 34,
+        "Dolores Abernathy": 45,
+        "Maeve Millay": 36
+      },
+      "activityChanges": {
+        "Bernard Lowe": 17,
+        "Dolores Abernathy": 18,
+        "Maeve Millay": 17
+      },
+      "sessions": 1
+    }
+  },
+  "missing": [],
+  "warnings": []
+}
